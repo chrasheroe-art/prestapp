@@ -240,7 +240,10 @@ oninput="if(this.value.length===4)checkPin()">
 <div id="hdr-avatar" onclick="openSettings()" style="width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;font-size:22px;cursor:pointer;overflow:hidden;flex-shrink:0;">💼</div>
 <div><h1 style="font-size:17px;">PrestApp</h1><div class="hdr-sub" id="hdr-sub">—</div></div>
 </div>
+<div style="display:flex;align-items:center;gap:8px;">
+<button id="drive-pill" onclick="driveQuickConnect()" style="border:none;border-radius:20px;padding:6px 11px;font-size:12px;font-weight:700;font-family:inherit;cursor:pointer;background:rgba(255,255,255,.18);color:#fff;white-space:nowrap;">⚪ Drive</button>
 <button class="ico-btn" onclick="openSettings()">⚙️</button>
+</div>
 </div>
 </div>
 <div class="tabs">
@@ -687,7 +690,7 @@ El saldo corre desde la fecha de inicio. Si se pasa de la fecha promesa, sigue a
 </div>
 <script>
 // ===== VERSIÓN DE LA APP: súbela en cada cambio que se despliegue =====
-var APP_VERSION='1.6';
+var APP_VERSION='1.7';
 var APP_VERSION_FECHA='17/dic/2026';
 
 var S={owner:localStorage.getItem('pa_owner')||'',myphone:localStorage.getItem('pa_phone')||'',alertdays:parseInt(localStorage.getItem('pa_days')||'3'),tab:'cobrar',client:null,dtab:'deudas',_cl:null,_total:0,sortOrder:'urgencia'};
@@ -846,6 +849,7 @@ document.getElementById('hdr-sub').textContent=S.owner;
 loadProfilePhoto();
 S.driveClientId=localStorage.getItem('pa_drive_cid')||'';
 if(S.driveClientId){initGoogleDrive();}
+updateDrivePill();
 renderMain();
 }
 function finishSetup(){
@@ -2589,7 +2593,7 @@ document.getElementById('cfg-drive-cid').value=savedCid;
 var pinEl=document.getElementById('cfg-pin');if(pinEl)pinEl.value='';
 if(S.driveClientId&&GD.authorized){document.getElementById('gd-status').textContent='✅ Conectado a Google Drive';document.getElementById('gd-status').style.color='var(--green)';}
 else if(savedCid){document.getElementById('gd-status').textContent='⚠️ Client ID guardado — pendiente de autorizar';document.getElementById('gd-status').style.color='var(--orange)';}
-openModal('m-settings');
+updateDrivePill();openModal('m-settings');
 }
 function saveSettings(){
 S.owner=document.getElementById('cfg-owner').value.trim()||S.owner;
@@ -2605,11 +2609,47 @@ closeModal('m-settings');
 renderMain();
 }
 var GD={tokenClient:null,accessToken:null,authorized:false};
-function initGoogleDrive(){if(window.google&&window.google.accounts)return;var s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.onload=function(){setupGDTokenClient();};document.head.appendChild(s);}
-function setupGDTokenClient(){if(!window.google||!window.google.accounts)return;GD.tokenClient=google.accounts.oauth2.initTokenClient({client_id:S.driveClientId||'',scope:'https://www.googleapis.com/auth/drive.file',callback:function(resp){if(resp.error){showNotif('Error al conectar con Drive: '+resp.error);return;}GD.accessToken=resp.access_token;GD.authorized=true;localStorage.setItem('pa_drive_auth','1');document.getElementById('gd-status').textContent='✅ Conectado a Google Drive';document.getElementById('gd-status').style.color='var(--green)';showNotif('✅ Conectado a Google Drive');exportToGDrive();}});}
+function initGoogleDrive(){if(window.google&&window.google.accounts)return;if(GD.loading)return;GD.loading=true;var s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.onload=function(){GD.loading=false;setupGDTokenClient();updateDrivePill();};s.onerror=function(){GD.loading=false;updateDrivePill();};document.head.appendChild(s);}
+function setupGDTokenClient(){if(!window.google||!window.google.accounts)return;GD.tokenClient=google.accounts.oauth2.initTokenClient({client_id:S.driveClientId||'',scope:'https://www.googleapis.com/auth/drive.file',error_callback:function(){GD.connecting=false;updateDrivePill();},callback:function(resp){GD.connecting=false;if(resp.error){showNotif('Error al conectar con Drive: '+resp.error);updateDrivePill();return;}GD.accessToken=resp.access_token;GD.authorized=true;GD.expiresAt=Date.now()+((resp.expires_in||3600)-60)*1000;updateDrivePill();localStorage.setItem('pa_drive_auth','1');document.getElementById('gd-status').textContent='✅ Conectado a Google Drive';document.getElementById('gd-status').style.color='var(--green)';showNotif('✅ Conectado a Google Drive');exportToGDrive();}});}
 function connectDrive(){var cid=document.getElementById('cfg-drive-cid').value.trim();if(!cid){showNotif('Ingresa tu Client ID de Google');return;}S.driveClientId=cid;localStorage.setItem('pa_drive_cid',cid);initGoogleDrive();setTimeout(function(){if(GD.tokenClient){GD.tokenClient.client_id=cid;GD.tokenClient.requestAccessToken({prompt:'consent'});}else{showNotif('Cargando Google Auth, intenta de nuevo en 2 segundos');}},1000);}
-function exportToGDrive(){var data={version:4,exportDate:todayStr(),owner:S.owner,clients:DB.clients,loans:DB.loans,payments:DB.payments,overrides:DB.overrides};var json=JSON.stringify(data,null,2);var filename='PrestApp_respaldo_'+todayStr()+'.json';if(!GD.authorized||!GD.accessToken){return;}var boundary='-------314159265358979';var delimiter='\r\n--'+boundary+'\r\n';var close_delim='\r\n--'+boundary+'--';var metadata={name:filename,mimeType:'application/json'};var body=delimiter+'Content-Type: application/json\r\n\r\n'+JSON.stringify(metadata)+delimiter+'Content-Type: application/json\r\n\r\n'+json+close_delim;fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Authorization':'Bearer '+GD.accessToken,'Content-Type':'multipart/related; boundary="'+boundary+'"'},body:body}).then(function(r){return r.json();}).then(function(d){if(d.id){showNotif('✅ Guardado en Google Drive: '+filename);}else{showNotif('Error en Drive: '+JSON.stringify(d.error&&d.error.message||d));}}).catch(function(e){showNotif('Error de red con Drive');});}
-function autoBackup(){if(GD.authorized&&GD.accessToken) exportToGDrive();}
+function exportToGDrive(){var data={version:4,exportDate:todayStr(),owner:S.owner,clients:DB.clients,loans:DB.loans,payments:DB.payments,overrides:DB.overrides};var json=JSON.stringify(data,null,2);var filename='PrestApp_respaldo_'+todayStr()+'.json';if(!GD.authorized||!GD.accessToken){return;}var boundary='-------314159265358979';var delimiter='\r\n--'+boundary+'\r\n';var close_delim='\r\n--'+boundary+'--';var metadata={name:filename,mimeType:'application/json'};var body=delimiter+'Content-Type: application/json\r\n\r\n'+JSON.stringify(metadata)+delimiter+'Content-Type: application/json\r\n\r\n'+json+close_delim;fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',{method:'POST',headers:{'Authorization':'Bearer '+GD.accessToken,'Content-Type':'multipart/related; boundary="'+boundary+'"'},body:body}).then(function(r){return r.json();}).then(function(d){if(d.id){showNotif('✅ Guardado en Google Drive: '+filename);}else if(d.error&&(d.error.code===401||d.error.code===403)){/* el permiso venció: marcar desconectado */GD.authorized=false;GD.accessToken=null;updateDrivePill();showNotif('Drive se desconectó · toca el indicador de arriba para reconectar');}else{showNotif('Error en Drive: '+JSON.stringify(d.error&&d.error.message||d));}}).catch(function(e){showNotif('Error de red con Drive');});}
+function autoBackup(){if(driveEnLinea()) exportToGDrive();else updateDrivePill();}
+// ===== Indicador de Drive en el encabezado =====
+function driveEnLinea(){
+  if(GD.authorized&&GD.expiresAt&&Date.now()>GD.expiresAt){GD.authorized=false;GD.accessToken=null;}
+  return !!(GD.authorized&&GD.accessToken);
+}
+function updateDrivePill(){
+  var b=document.getElementById('drive-pill'); if(!b) return;
+  var cid=localStorage.getItem('pa_drive_cid')||'';
+  var txt,bg;
+  if(!cid){txt='☁️ Configurar Drive';bg='rgba(255,255,255,.18)';}
+  else if(!navigator.onLine){txt='⚪ Sin internet';bg='rgba(148,163,184,.45)';}
+  else if(GD.connecting){txt='⏳ Conectando…';bg='rgba(255,255,255,.18)';}
+  else if(driveEnLinea()){txt='🟢 Online';bg='rgba(22,163,74,.55)';}
+  else{txt='🔴 Offline';bg='rgba(220,38,38,.55)';}
+  b.textContent=txt;b.style.background=bg;
+  var st=document.getElementById('gd-status');
+  if(st&&cid){if(driveEnLinea()){st.textContent='✅ Conectado a Google Drive';st.style.color='var(--green)';}else{st.textContent='🔴 Desconectado · toca "Offline" arriba o "Conectar" aquí';st.style.color='var(--red)';}}
+}
+// Toque en el indicador: si está offline, conecta ahí mismo (sin cambiar de pantalla)
+function driveQuickConnect(){
+  var cid=localStorage.getItem('pa_drive_cid')||'';
+  if(!cid){openSettings();showNotif('Pega tu Client ID de Google y presiona Conectar');return;}
+  if(!navigator.onLine){showNotif('Sin internet: el respaldo en Drive se reanuda cuando vuelva la conexión');return;}
+  if(driveEnLinea()){showNotif('✅ Google Drive conectado · respaldo automático activo');return;}
+  S.driveClientId=cid;
+  if(GD.tokenClient){
+    GD.connecting=true;updateDrivePill();
+    GD.tokenClient.requestAccessToken({prompt:''}); // debe llamarse directo desde el toque para que el navegador no bloquee la ventana de Google
+  }else{
+    initGoogleDrive();
+    showNotif('Preparando Google… toca el indicador otra vez en un momento');
+  }
+}
+window.addEventListener('online',updateDrivePill);
+window.addEventListener('offline',updateDrivePill);
+setInterval(updateDrivePill,30000);
 function sendBackupWA(){var phone=S.myphone.replace(/\D/g,'');if(phone.length===10) phone='52'+phone;if(phone.length<12){showNotif('Agrega tu WhatsApp en configuración primero');return;}var data={version:4,exportDate:todayStr(),owner:S.owner,clients:DB.clients,loans:DB.loans,payments:DB.payments,overrides:DB.overrides};var json=JSON.stringify(data);var size=Math.round(json.length/1024);var msg='📦 Respaldo PrestApp — '+todayStr()+'\n👤 Propietario: '+S.owner+'\n👥 Clientes: '+DB.clients.length+'\n💳 Préstamos: '+DB.loans.length+'\n💰 Pagos: '+DB.payments.length+'\n📊 Tamaño: ~'+size+' KB\n⚠️ Para restaurar: exporta el archivo .json desde la app y guárdalo en Drive o aquí en WhatsApp como documento.';window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(msg),'_blank');setTimeout(function(){exportData();},500);}
 function exportData(){var data={version:4,exportDate:todayStr(),owner:S.owner,clients:DB.clients,loans:DB.loans,payments:DB.payments,overrides:DB.overrides};var blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});var url=URL.createObjectURL(blob);var a=document.createElement('a');a.href=url;a.download='PrestApp_respaldo_'+todayStr()+'.json';a.click();URL.revokeObjectURL(url);showNotif('✓ Respaldo descargado');if(GD.authorized) exportToGDrive();}
 function importData(input){var file=input.files[0];if(!file)return;var reader=new FileReader();reader.onload=function(e){try{var data=JSON.parse(e.target.result);if(!data.clients||!data.loans){showNotif('Archivo no válido');return;}if(!confirm('¿Restaurar datos? Reemplazará los datos actuales.'))return;if(data.clients)DB.clients=data.clients;if(data.loans)DB.loans=data.loans;if(data.payments)DB.payments=data.payments;if(data.overrides)DB.overrides=data.overrides;if(data.owner){S.owner=data.owner;localStorage.setItem('pa_owner',data.owner);document.getElementById('hdr-sub').textContent=data.owner;}showNotif('✓ Datos restaurados');closeModal('m-settings');renderMain();}catch(err){showNotif('Error al leer el archivo');}};reader.readAsText(file);input.value='';}
