@@ -260,7 +260,7 @@ oninput="if(this.value.length===4)checkPin()">
 <div class="dv" id="dv">
 <div class="dh">
 <button class="dback" onclick="closeDetail()">← Volver</button>
-<div class="dname" id="d-name">—</div>
+<div style="display:flex;align-items:center;gap:10px;"><div class="dname" id="d-name">—</div><button class="dback" style="margin-bottom:0;padding:4px 12px;font-size:12px;" onclick="openClientModal(S.client)">✏️ Editar</button></div>
 <div class="dtotal" id="d-total">$0</div>
 <div id="d-subtitle" style="font-size:12px;color:rgba(255,255,255,.7);margin-top:3px;"></div>
 <div id="d-liq-summary" style="margin-top:6px;display:none;"></div>
@@ -687,8 +687,8 @@ El saldo corre desde la fecha de inicio. Si se pasa de la fecha promesa, sigue a
 </div>
 <script>
 // ===== VERSIÓN DE LA APP: súbela en cada cambio que se despliegue =====
-var APP_VERSION='1.5';
-var APP_VERSION_FECHA='16/nov/2026';
+var APP_VERSION='1.6';
+var APP_VERSION_FECHA='17/dic/2026';
 
 var S={owner:localStorage.getItem('pa_owner')||'',myphone:localStorage.getItem('pa_phone')||'',alertdays:parseInt(localStorage.getItem('pa_days')||'3'),tab:'cobrar',client:null,dtab:'deudas',_cl:null,_total:0,sortOrder:'urgencia'};
 function db_load(k,d){try{return JSON.parse(localStorage.getItem(k))||d;}catch(e){return d;}}
@@ -708,6 +708,8 @@ function todayStr(){return dateStr(new Date());}
 function fmtDate(d){if(!d)return '';return parseDate(d).toLocaleDateString('es-MX',{day:'numeric',month:'short',year:'2-digit'});}
 function fmt(n){return '$'+(Math.round((Number(n)||0)*100)/100).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2});}
 function daysBetween(a,b){return Math.round((parseDate(b)-parseDate(a))/86400000);}
+// Días de atraso: vence el 15 → el 16 es 1 día, el 17 son 2 (por fecha, sin importar la hora)
+function diasAtrasoDesde(fecha){if(!fecha)return 0;return Math.max(0,daysBetween(fecha,todayStr()));}
 function calcDateFromFirst(firstDate,freq,idx){
 if(!firstDate)return todayStr();
 var d=parseDate(firstDate);
@@ -1268,7 +1270,7 @@ function sendResumenCliente(simple){ // simple=true: capital e interés se muest
       enc=(k+1)+') '+(p.concept||loan.concepto)+' · Pago '+(i+1)+' de '+getSched(loan).length+' · '+(dif<0?'venció el ':dif===0?'vence hoy ':'vence el ')+(dif===0?'':fmtDate(p.date));
     }
     var op=(simple?'Adeudo '+fmtMx(d.cap+d.inte):'Capital '+fmtMx(d.cap)+' + '+(d.esDiario?'Interés acumulado ':'Interés ')+fmtMx(d.inte))
-      +(d.atr.monto>0?' + Atraso '+fmtMx(d.atr.monto)+(d.atr.detenido?(function(){var t0=new Date();t0.setHours(0,0,0,0);var reales=Math.max(0,Math.floor((t0-new Date(p.date+'T12:00:00'))/86400000));return ' (detenido en '+d.atr.dias+' día'+(d.atr.dias!==1?'s':'')+' de '+reales+' día'+(reales!==1?'s':'')+')';})():''):'')
+      +(d.atr.monto>0?' + Atraso '+fmtMx(d.atr.monto)+(d.atr.detenido?(function(){var reales=diasAtrasoDesde(p.date);return ' (detenido en '+d.atr.dias+' día'+(d.atr.dias!==1?'s':'')+' de '+reales+' día'+(reales!==1?'s':'')+')';})():''):'')
       +(d.desc>0?' − Descuento '+fmtMx(d.desc):'')
       +(d.abon>0?' − Abonado '+fmtMx(d.abon):'')
       +((simple&&!(d.atr.monto>0)&&!(d.desc>0)&&!(d.abon>0))?'':' = '+fmtMx(d.pend));
@@ -1315,7 +1317,7 @@ function sendResumenDiario(lid,idx){
     if(atr.detenido){
       var fDet=ovc.atraso_detenido_fecha;
       if(!fDet){var dd=new Date(p.date+'T12:00:00');dd.setDate(dd.getDate()+atr.dias);fDet=dateStr(dd);} // detenciones anteriores sin fecha guardada: vencimiento + días cobrados
-      var t0=new Date();t0.setHours(0,0,0,0);var diasReales=Math.max(0,Math.floor((t0-new Date(p.date+'T12:00:00'))/86400000)); // mismo conteo que calcAtraso
+      var diasReales=diasAtrasoDesde(p.date); // mismo conteo que calcAtraso
       lineaPenalizacion+=' detenida en la fecha '+fmtDate(fDet).replace(/ /g,'/')+' de un total de atraso de '+diasReales+' día'+(diasReales!==1?'s':'')+' reales al día de hoy';
     }
   }
@@ -1844,9 +1846,7 @@ var dateVal=document.getElementById('ep-date').value;
 if(!dateVal) return;
 var loan=DB.loans.find(function(l){return String(l.id)===String(lid);});
 if(!loan) return;
-var today=new Date();today.setHours(0,0,0,0);
-var due=new Date(dateVal+'T12:00:00');
-var diasAuto=due<today?Math.floor((today-due)/86400000):0;
+var diasAuto=diasAtrasoDesde(dateVal);
 document.getElementById('ep-atraso-dias').value=diasAuto;
 updateEpAtrasoPreview();
 }
@@ -1902,7 +1902,10 @@ DB.loans=loans;
 var loan2=DB.loans.find(function(l){return String(l.id)===String(lid);});
 var epCap=parseFloat(document.getElementById('ep-capital').value)||0;
 var epInter=parseFloat(document.getElementById('ep-interest').value)||0;
-var ovFields={concept:con,amount:amt,capital:epCap,interes:epInter,date:date,status:status,notes:notes,descuento:desc,atraso_dias:atrDias};
+var epDetenido=document.getElementById('ep-atraso-detenido').value==='1';
+// Si la penalización sigue corriendo y los días son los automáticos, no se guardan (para que sigan avanzando cada día)
+var atrGuardar=(epDetenido||atrDias!==diasAtrasoDesde(date))?atrDias:undefined;
+var ovFields={concept:con,amount:amt,capital:epCap,interes:epInter,date:date,status:status,notes:notes,descuento:desc,atraso_dias:atrGuardar};
 if(loan2&&loan2.frecuencia==='daily_meter'){
 var mEndOvEl=document.getElementById('ep-meter-end');
 var mFrozenEl=document.getElementById('ep-meter-frozen');
@@ -2110,10 +2113,8 @@ var ov=DB.overrides[loan.id]||{};
 var o=ov[idx]||{};
 if(o.atraso_detenido){var dias=o.atraso_dias||0;return {dias:dias, monto:dias*50, detenido:true};}
 if(loan.frecuencia==='daily_meter'||loan.frecuencia==='daily_percent') return {dias:0, monto:0, detenido:false};
-var today=new Date(); today.setHours(0,0,0,0);
-var due=new Date(p.date+'T12:00:00');
-if(due>=today) return {dias:0, monto:0, detenido:false};
-var diasAuto=Math.floor((today-due)/86400000);
+var diasAuto=diasAtrasoDesde(p.date);
+if(diasAuto<=0) return {dias:0, monto:0, detenido:false};
 var dias=o.atraso_dias!==undefined?o.atraso_dias:diasAuto;
 return {dias:dias, monto:dias*50, detenido:false};
 }
@@ -2125,9 +2126,7 @@ if(detenido){
 var loan=DB.loans.find(function(l){return String(l.id)===String(lid);});
 var sched=getSched(loan);
 var p=sched[idx];
-var today=new Date();today.setHours(0,0,0,0);
-var due=new Date(p.date+'T12:00:00');
-var diasAuto=due<today?Math.floor((today-due)/86400000):0;
+var diasAuto=diasAtrasoDesde(p.date);
 var dias=o.atraso_dias!==undefined?o.atraso_dias:diasAuto;
 saveOv(lid,idx,{atraso_detenido:true,atraso_dias:dias,atraso_detenido_fecha:todayStr()});
 }else{saveOv(lid,idx,{atraso_detenido:false,atraso_dias:undefined,atraso_detenido_fecha:undefined});}
@@ -2155,12 +2154,33 @@ showNotifSuccess((cl?cl.nombre:'El cliente')+' no tiene mas adeudos ✅',3000);
 setTimeout(function(){closeDetail();renderMain();},3200);
 }else{refreshDetailHeader();renderDPay();renderMain();}
 }
-function openClientModal(){document.getElementById('mc-title').textContent='Nuevo cliente';document.getElementById('c-name').value='';document.getElementById('c-phone').value='';document.getElementById('c-notes').value='';openModal('m-client');}
+function openClientModal(cid){
+var c=cid?DB.clients.find(function(x){return String(x.id)===String(cid);}):null;
+S._editClientId=c?c.id:null;
+document.getElementById('mc-title').textContent=c?'✏️ Editar cliente':'Nuevo cliente';
+document.getElementById('c-name').value=c?c.nombre:'';
+document.getElementById('c-phone').value=c?(c.telefono||''):'';
+document.getElementById('c-notes').value=c?(c.notas||''):'';
+openModal('m-client');
+}
 function saveClient(){
 var name=document.getElementById('c-name').value.trim();
 var phone=document.getElementById('c-phone').value.trim();
 var notes=document.getElementById('c-notes').value.trim();
 if(!name){showNotif('Ingresa un nombre');return;}
+if(S._editClientId){
+  // Edición de un cliente existente: conserva su id, préstamos y pagos
+  var cs=DB.clients;var k=cs.findIndex(function(x){return String(x.id)===String(S._editClientId);});
+  if(k!==-1){cs[k].nombre=name;cs[k].telefono=phone;cs[k].notas=notes;DB.clients=cs;}
+  var eid=S._editClientId;S._editClientId=null;
+  autoBackup();
+  showNotif('✓ Cliente actualizado');
+  closeModal('m-client');
+  if(document.getElementById('m-clist').classList.contains('open'))openClientList();
+  if(String(S.client)===String(eid)&&document.getElementById('dv').classList.contains('open')){S._cl=DB.clients.find(function(x){return String(x.id)===String(eid);});document.getElementById('d-name').textContent=name;}
+  renderMain();
+  return;
+}
 var newId='c'+Date.now();
 var clients=DB.clients;
 clients.push({id:newId,nombre:name,telefono:phone,notas:notes});
@@ -2176,7 +2196,7 @@ else{_openLoanFromProp();setTimeout(function(){var sel=document.getElementById('
 function openClientList(){
 var clients=DB.clients;var html='';
 if(!clients.length){html='<div class="empty"><div class="empty-ico">👥</div><div>Sin clientes</div></div>';}
-else{clients.forEach(function(c){var col=COLORS[Math.abs(hashStr(c.nombre))%COLORS.length];var ini=c.nombre.split(' ').slice(0,2).map(function(w){return w[0]||'';}).join('').toUpperCase();html+='<div class="card" style="margin-bottom:8px;"><div class="ava" style="background:'+col+'22;color:'+col+'">'+ini+'</div><div class="ci"><div class="cn">'+c.nombre+'</div><div class="cd">'+(c.telefono||'Sin teléfono')+'</div></div></div>';});}
+else{clients.forEach(function(c){var col=COLORS[Math.abs(hashStr(c.nombre))%COLORS.length];var ini=c.nombre.split(' ').slice(0,2).map(function(w){return w[0]||'';}).join('').toUpperCase();html+='<div class="card" style="margin-bottom:8px;"><div class="ava" style="background:'+col+'22;color:'+col+'">'+ini+'</div><div class="ci"><div class="cn">'+c.nombre+'</div><div class="cd">'+(c.telefono||'Sin teléfono')+(c.notas?' · '+c.notas:'')+'</div></div><button class="pi-btn pbb" style="flex-shrink:0;" onclick="event.stopPropagation();openClientModal(\''+c.id+'\')">✏️ Editar</button></div>';});}
 document.getElementById('clist-body').innerHTML=html;
 openModal('m-clist');
 }
